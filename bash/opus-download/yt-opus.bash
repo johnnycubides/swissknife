@@ -1,11 +1,19 @@
 #!/bin/bash
 
+WORK_ENV="${WORK_ENV:-$HOME/gitPackages/venv/work}"
+
+if [ ! -f "$WORK_ENV/bin/activate" ]; then
+  echo "Error: Python environment not found at $WORK_ENV. Run install-work-tools.bash all first." >&2
+  exit 1
+fi
+
+source "$WORK_ENV/bin/activate" || exit 1
+trap 'deactivate' EXIT
+
 # Option 1
-# conda activate work
 # yt-dlp --extract-audio --audio-format opus $1
 
 # Option 2
-# conda activate work
 yt-dlp \
   --remote-components ejs:github \
   --js-runtimes node \
@@ -15,7 +23,6 @@ yt-dlp \
 # --cookies-from-browser firefox \
 
 # Option 3
-# conda activate work
 # # Exactly
 # yt-dlp \
 #   --remote-components ejs:github \
