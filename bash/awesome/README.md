@@ -2,15 +2,108 @@
 
 ## Instalar la configuración
 
-Desde la raíz del repositorio:
+Para preparar una instalación de AwesomeWM en Debian o Ubuntu, ejecuta desde la raíz del repositorio:
 
 ```bash
-bash/awesome/install.sh
+bash/awesome/install.sh all
 ```
 
-El script enlaza el [`rc.lua`](rc.lua) del repositorio en `~/.config/awesome/rc.lua`. Si defines `XDG_CONFIG_HOME`, usa esa ruta en lugar de `~/.config`. Si el enlace ya es correcto, no hace cambios. Si encuentra otra configuración, no la sobrescribe: muévela a una ruta de respaldo antes de volver a ejecutar el script.
+El script instala con APT las dependencias que falten (`brightnessctl`, `wpctl`, `xinput`, `xrandr`, `arandr`, `scrot`, `xclip`, `xss-lock` y `xsecurelock`) y enlaza el [`rc.lua`](rc.lua) del repositorio en `~/.config/awesome/rc.lua`. En Debian y Ubuntu, `wpctl` viene en `wireplumber` y `xrandr` en `x11-xserver-utils`. Si defines `XDG_CONFIG_HOME`, se usa esa ruta en lugar de `~/.config`. Si el enlace ya es correcto, se mantiene. El instalador no sobrescribe una configuración existente ni cambia la política del botón de encendido con `all`.
+
+Usa `bash/awesome/install.sh brightnessctl` para instalar solo la herramienta de brillo, o `bash/awesome/install.sh install` para crear solo el enlace. Sin argumentos, el script solo crea el enlace. En distribuciones sin APT, puedes instalar las dependencias con el gestor de paquetes de tu distribución.
 
 El script no instala AwesomeWM ni recarga la sesión. Si AwesomeWM ya está abierto con esta configuración, usa `Super + Ctrl + R` para recargarla después de editarla.
+
+## Redibujado de la pantalla interna
+
+En este Lenovo con AMDGPU, después de un tiempo de uso en Awesome/Xorg, el texto de la terminal puede dejar de actualizarse hasta mover el puntero. Que no ocurra al arrancar no descarta un problema de actualización de pantalla. Con `TearFree` en `auto` se observó el síntoma; al forzar `on` desapareció. El ajuste corrige el síntoma, pero la causa raíz y el disparador aún no están confirmados.
+
+Al iniciar o recargar Awesome, el bloque `Display refresh` de [`rc.lua`](rc.lua) ejecuta:
+
+```bash
+xrandr --output eDP --set TearFree on
+```
+
+`eDP` es la salida de la pantalla interna en Xorg. El ajuste no modifica GNOME sobre Wayland, ni el kernel, ni la configuración global de Xorg. Si el problema reaparece, comprueba si `TearFree` sigue en `on` antes de cambiar otros ajustes:
+
+```bash
+xrandr --props | sed -n '/^eDP connected/,/^[^[:space:]]/p' | grep TearFree
+```
+
+Para volver al valor original, pon `tearfree_output = nil` en `rc.lua` y ejecuta `xrandr --output eDP --set TearFree auto` en la sesión actual. Usa el nombre de salida que indique `xrandr` si la pantalla interna no se llama `eDP`.
+
+## Control del brillo
+
+`rc.lua` asocia las teclas `XF86MonBrightnessDown` y `XF86MonBrightnessUp` a `brightnessctl`, que baja o sube el brillo en pasos del 5 %. En este portátil corresponden a `Fn + F5` y `Fn + F6`. Después de cada ajuste, Awesome muestra el porcentaje resultante durante dos segundos. Si pulsas las teclas varias veces seguidas, se actualiza el mismo aviso.
+
+Si los atajos no responden, prueba `brightnessctl set 5%+` desde una terminal sin `sudo` para comprobar que el comando funciona por separado.
+
+### Configurar pantallas
+
+`Fn + F7` y `Super + P` abren **ARandR** para ver las salidas activas y configurar un monitor externo. El Lenovo activa el mismo atajo que `Super + P`; `rc.lua` también admite `XF86Display` para teclados que envían esa señal. El atajo no modifica ninguna salida hasta que apliques un cambio. El lanzador de aplicaciones se abre con `Super + Shift + P`.
+
+## Audio y micrófono
+
+Las funciones multimedia de `F1` a `F4` usan `wpctl` para controlar los dispositivos predeterminados de PipeWire. Usa `Fn` si las teclas están en modo de función normal.
+
+| Tecla multimedia | Acción |
+|---|---|
+| `F1` | Silenciar o reactivar la salida de audio. |
+| `F2` | Bajar el volumen 5 puntos porcentuales. |
+| `F3` | Subir el volumen 5 puntos porcentuales, hasta el 100 %. |
+| `F4` | Silenciar o reactivar el micrófono. |
+
+Después de cada acción se muestra durante dos segundos el porcentaje real y si la salida o el micrófono está silenciado. Las pulsaciones sucesivas actualizan el mismo aviso, igual que con el brillo.
+
+## Panel táctil
+
+Al iniciar o recargar Awesome, [`rc.lua`](rc.lua) usa `xinput` para habilitar los toques y el desplazamiento natural del panel táctil ELAN en la sesión X11. Con el mapeo del controlador de este equipo, un dedo hace clic izquierdo, dos dedos hacen clic derecho y tres dedos hacen clic central. Al deslizar dos dedos, el contenido sigue el movimiento de los dedos, igual que en GNOME. El ajuste no afecta al mouse externo.
+
+En otro equipo, usa `xinput list --name-only` para consultar el nombre del panel táctil y actualiza `touchpad_name` en `rc.lua`.
+
+## Zoom táctil en Firefox
+
+`Super + B` abre el navegador configurado en `x-www-browser` con `MOZ_USE_XINPUT2=1`. Cuando ese navegador es Firefox, el ajuste habilita los gestos de la pantalla táctil en X11, incluido el zoom con dos dedos. Si Firefox ya está abierto, ciérralo completamente antes de usar el atajo: la variable se lee al iniciar el proceso. El ajuste solo se aplica a este lanzador de Awesome.
+
+## Lanzadores de diseño
+
+- `Super + D` abre Draw.io de escritorio (`drawio`).
+- `Super + Shift + D` abre KiCad (`kicad`).
+
+## Capturas de pantalla
+
+Pulsa `Super + Impr Pant` y arrastra para seleccionar una región. `scrot` toma la captura y `xclip` la copia al portapapeles como imagen PNG. Pégala con `Ctrl + V` en una aplicación que acepte imágenes. El atajo no guarda la captura en un archivo.
+
+## Energía y carga de la batería
+
+Abre el menú principal con `Super + W` y selecciona **Power**. En **Power Profile** puedes elegir ahorro, equilibrado o alto rendimiento. En **Battery Charging** puedes activar el modo de conservación de este Lenovo, con un límite cercano al 80 %, o permitir la carga completa. La opción marcada como **active** se consulta al abrir el menú.
+
+El menú usa `power-profiles-daemon` y UPower, los mismos servicios que usa GNOME. No aplica ningún ajuste al iniciar Awesome. El control de carga consulta la batería interna `BAT0` y solo funciona si UPower expone su límite de carga.
+
+### Bloqueo y suspensión
+
+Con `xss-lock` y `xsecurelock` instalados, Awesome bloquea la sesión X11 tras **5 minutos de inactividad** y solicita el bloqueo antes de suspender. El modo de bloqueo no cambia los perfiles de energía ni activa la suspensión automática por inactividad.
+
+1. Instala los componentes desde la raíz del repositorio: `bash/awesome/install.sh screen-lock`. Este paso usa `sudo`.
+2. Recarga Awesome con `Super + Ctrl + R`. En una terminal abierta en Awesome, ejecuta `xset s activate` y comprueba que aparece el bloqueo y puedes volver a entrar con tu contraseña.
+3. Con el bloqueo comprobado, ejecuta `bash/awesome/install.sh power-button`. Este paso instala [`logind-power-button.conf`](logind-power-button.conf) en `/etc/systemd/logind.conf.d/60-awesome-power-button.conf`, recarga `systemd-logind` y verifica que la pulsación corta del botón de encendido tenga la acción `suspend`. Es una política del equipo; GNOME conserva su propia preferencia del botón.
+4. Guarda tu trabajo antes de probar la pulsación corta y comprueba que al despertar la sesión sigue bloqueada. Haz la misma prueba con la tapa usando solo la pantalla interna. La política de la tapa y de la pulsación larga no se modifica.
+
+Si la pantalla de inicio de sesión de GNOME (`gdm-greeter`) reserva el botón, `systemd-logind` puede registrar la pulsación sin suspender. En ese caso, Awesome usa `XF86PowerOff` para solicitar la suspensión al soltar el botón, siempre que la política sea `suspend` y `xss-lock` esté listo. La solicitud respeta los inhibidores de suspensión del sistema. Cuando GDM no reserva la tecla, la acción queda a cargo de `systemd-logind`.
+
+Para revertir solo la política del botón, retira el archivo `60-awesome-power-button.conf` de `/etc/systemd/logind.conf.d/` y recarga con `sudo systemctl reload systemd-logind.service`.
+
+#### Cambiar el tiempo de bloqueo por inactividad
+
+En el bloque `Session locking` de [`rc.lua`](rc.lua), cambia `300` por el tiempo deseado en segundos:
+
+```lua
+awful.spawn({ "xset", "s", "300", "0" }, false)
+```
+
+Por ejemplo, usa `120` para 2 minutos, `600` para 10 o `900` para 15. Deja el último `0` sin cambios y recarga con `Super + Ctrl + R`.
+
+Para probar 10 minutos solo en la sesión actual, ejecuta `xset s 600 0` sin editar el archivo. Al recargar Awesome se vuelve a aplicar el valor guardado en `rc.lua`. Este tiempo no cambia la suspensión al cerrar la tapa ni al pulsar el botón de encendido.
 
 ## Referencias
 

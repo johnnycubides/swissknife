@@ -130,6 +130,84 @@ awful.layout.layouts = {
 -- }}}
 
 -- {{{ Menu
+local profile_status = { "powerprofilesctl", "get" }
+local profiles = {
+	{ "Power Saver", "power-saver" },
+	{ "Balanced", "balanced" },
+	{ "Performance", "performance" },
+}
+
+local function battery_command(operation, ...)
+	return {
+		"busctl", "--system", "--auto-start=no", operation,
+		"org.freedesktop.UPower", "/org/freedesktop/UPower/devices/battery_BAT0",
+		"org.freedesktop.UPower.Device", ...,
+	}
+end
+
+local charge_status = battery_command("get-property", "ChargeThresholdSupported", "ChargeThresholdEnabled")
+-- busctl prints one boolean per line: support, then the current setting.
+local charge_care = "b true\nb true"
+local charge_full = "b true\nb false"
+
+local function run_power_command(command, callback)
+	local pid = awful.spawn.easy_async(command, function(stdout, _, _, exit_code)
+		callback(exit_code == 0 and stdout:match("^%s*(.-)%s*$") or nil)
+	end)
+	if type(pid) == "string" then
+		callback(nil)
+	end
+end
+
+local function power_choice(label, command, read_status, expected, current)
+	return { label .. (current == expected and " (active)" or ""), function()
+		run_power_command(command, function(result)
+			if result == nil then
+				naughty.notify({ title = "Power", text = "Could not apply: " .. label })
+				return
+			end
+			run_power_command(read_status, function(status)
+				local message = status == expected and label or "The change could not be confirmed."
+				naughty.notify({ title = "Power", text = message })
+			end)
+		end)
+	end }
+end
+
+local function show_power_menu()
+	local coords = mouse.coords()
+	run_power_command(profile_status, function(profile)
+		run_power_command(charge_status, function(charge)
+			local items = {}
+			if profile then
+				local choices = {}
+				for _, option in ipairs(profiles) do
+					local label, value = option[1], option[2]
+					choices[#choices + 1] = power_choice(
+						label, { "powerprofilesctl", "set", value }, profile_status, value, profile
+					)
+				end
+				items[#items + 1] = { "Power Profile", choices }
+			else
+				items[#items + 1] = { "Power Profile Unavailable" }
+			end
+
+			if charge == charge_care or charge == charge_full then
+				items[#items + 1] = { "Battery Charging", {
+					power_choice("Battery Care (~80%)", battery_command("call", "EnableChargeThreshold", "b", "true"),
+						charge_status, charge_care, charge),
+					power_choice("Full Charge (100%)", battery_command("call", "EnableChargeThreshold", "b", "false"),
+						charge_status, charge_full, charge),
+				} }
+			else
+				items[#items + 1] = { "Battery Charging Unavailable" }
+			end
+
+			awful.menu({ items = items, theme = { width = 240 } }):show({ coords = coords })
+		end)
+	end)
+end
+
 -- Create a launcher widget and a main menu
 myawesomemenu = {
 	{
@@ -150,18 +228,20 @@ myawesomemenu = {
 }
 
 local menu_awesome = { "awesome", myawesomemenu, beautiful.awesome_icon }
+local menu_power = { "Power", show_power_menu }
 local menu_terminal = { "open terminal", terminal }
 
 if has_fdo then
 	mymainmenu = freedesktop.menu.build({
 		before = { menu_awesome },
-		after = { menu_terminal },
+		after = { menu_power, menu_terminal },
 	})
 else
 	mymainmenu = awful.menu({
 		items = {
 			menu_awesome,
 			{ "Debian", debian.menu.Debian_menu.Debian },
+			menu_power,
 			menu_terminal,
 		},
 	})
@@ -313,11 +393,133 @@ root.buttons(gears.table.join(
 -- }}}
 
 -- {{{ Key bindings
+local media_notification_id
+
+local function show_media_status(title, text)
+	local notification = naughty.notify({
+		title = title,
+		text = text,
+		timeout = 2,
+		replaces_id = media_notification_id,
+	})
+	if notification then
+		media_notification_id = notification.id
+	end
+end
+
+local function change_brightness(step)
+	awful.spawn.easy_async({ "brightnessctl", "-c", "backlight", "-m", "set", step }, function(stdout, _, _, exit_code)
+		if exit_code ~= 0 then
+			return
+		end
+
+		-- The fourth field of brightnessctl's machine-readable output is the percentage.
+		local percent = stdout:match("^[^,]+,[^,]+,[^,]+,(%d+%%),")
+		if percent then
+			show_media_status("Brightness", percent)
+		end
+	end)
+end
+
+local audio_output = "@DEFAULT_AUDIO_SINK@"
+local audio_input = "@DEFAULT_AUDIO_SOURCE@"
+
+local function change_audio(device, title, command)
+	awful.spawn.easy_async(command, function(_, _, _, exit_code)
+		if exit_code ~= 0 then
+			show_media_status(title, "Could not change audio settings.")
+			return
+		end
+
+		awful.spawn.easy_async({ "env", "LC_ALL=C", "wpctl", "get-volume", device }, function(stdout, _, _, status)
+			local level = tonumber(stdout:match("^Volume:%s*([%d.]+)"))
+			if status ~= 0 or not level then
+				show_media_status(title, "Could not read audio status.")
+				return
+			end
+			local state = stdout:find("[MUTED]", 1, true) and "muted" or "unmuted"
+			local percent = math.floor(level * 100 + 0.5)
+			show_media_status(title, string.format("%d%% (%s)", percent, state))
+		end)
+	end)
+end
+
+local function configure_displays()
+	awful.spawn({ "arandr" }, false)
+end
+
+local function suspend_from_power_button()
+	-- Let logind handle the key unless the GDM greeter has reserved it.
+	run_power_command({ "systemd-inhibit", "--list", "--no-legend", "--no-pager" }, function(inhibitors)
+		local greeter_handles_key = false
+		local locker_ready = false
+		for line in (inhibitors or ""):gmatch("[^\n]+") do
+			local who, user, process, what = line:match("^(%S+)%s+%d+%s+(%S+)%s+%d+%s+(%S+)%s+(%S+)")
+			if who == "gdm-greeter" and process == "gsd-media-keys"
+				and line:match("%sblock%s*$") and (":" .. what .. ":"):find(":handle-power-key:", 1, true) then
+				greeter_handles_key = true
+			elseif who == "xss-lock" and user == os.getenv("USER") and what == "sleep" and line:match("%sdelay%s*$") then
+				locker_ready = true
+			end
+		end
+		if not greeter_handles_key then
+			return
+		end
+		if not locker_ready then
+			show_media_status("Power", "Suspend not requested: screen locker is not ready.")
+			return
+		end
+
+		local policy = {
+			"busctl", "--system", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
+			"org.freedesktop.login1.Manager", "HandlePowerKey",
+		}
+		run_power_command(policy, function(action)
+			if action ~= 's "suspend"' then
+				show_media_status("Power", "Suspend not requested: power button policy is not set to suspend.")
+				return
+			end
+			run_power_command({ "systemctl", "--check-inhibitors=yes", "suspend" }, function(result)
+				if result == nil then
+					show_media_status("Power", "Suspend request failed.")
+				end
+			end)
+		end)
+	end)
+end
+
 globalkeys = gears.table.join(
 	awful.key({ modkey }, "s", hotkeys_popup.show_help, { description = "show help", group = "awesome" }),
 	awful.key({ modkey }, "Left", awful.tag.viewprev, { description = "view previous", group = "tag" }),
 	awful.key({ modkey }, "Right", awful.tag.viewnext, { description = "view next", group = "tag" }),
 	awful.key({ modkey }, "Escape", awful.tag.history.restore, { description = "go back", group = "tag" }),
+
+	awful.key({}, "XF86PowerOff", nil, suspend_from_power_button, { description = "suspend if GDM handles the power key", group = "system" }),
+
+	-- Display brightness
+	awful.key({}, "XF86MonBrightnessDown", function()
+		change_brightness("5%-")
+	end, { description = "decrease screen brightness", group = "screen" }),
+	awful.key({}, "XF86MonBrightnessUp", function()
+		change_brightness("5%+")
+	end, { description = "increase screen brightness", group = "screen" }),
+	awful.key({}, "XF86Display", configure_displays, { description = "configure displays", group = "screen" }),
+	-- Some keyboards send Super + P for the display hotkey instead of XF86Display.
+	awful.key({ modkey }, "p", configure_displays, { description = "configure displays", group = "screen" }),
+
+	-- Audio and microphone
+	awful.key({}, "XF86AudioMute", function()
+		change_audio(audio_output, "Volume", { "wpctl", "set-mute", audio_output, "toggle" })
+	end, { description = "toggle audio mute", group = "audio" }),
+	awful.key({}, "XF86AudioLowerVolume", function()
+		change_audio(audio_output, "Volume", { "wpctl", "set-volume", audio_output, "5%-" })
+	end, { description = "decrease volume", group = "audio" }),
+	awful.key({}, "XF86AudioRaiseVolume", function()
+		change_audio(audio_output, "Volume", { "wpctl", "set-volume", "--limit", "1.0", audio_output, "5%+" })
+	end, { description = "increase volume", group = "audio" }),
+	awful.key({}, "XF86AudioMicMute", function()
+		change_audio(audio_input, "Microphone", { "wpctl", "set-mute", audio_input, "toggle" })
+	end, { description = "toggle microphone mute", group = "audio" }),
 
 	awful.key({ modkey }, "j", function()
 		awful.client.focus.byidx(1)
@@ -403,15 +605,20 @@ globalkeys = gears.table.join(
 			history_path = awful.util.get_cache_dir() .. "/history_eval",
 		})
 	end, { description = "lua execute prompt", group = "awesome" }),
-	-- Menubar
-	awful.key({ modkey }, "p", function()
+	--########
+	-- START Menubar
+	--####################
+	-- START LAUNCHER APPs
+	--####################
+	awful.key({ modkey, "Shift" }, "p", function()
 		menubar.show()
 	end, { description = "show the menubar", group = "launcher" }),
 	awful.key({ modkey }, "n", function()
 		awful.spawn("gnote")
 	end, { description = "open gnote", group = "launcher" }),
-	awful.key({ modkey }, "f", function()
-		awful.spawn("x-www-browser")
+	awful.key({ modkey }, "b", function()
+		-- Enable Firefox touchscreen gestures when launching it on X11.
+		awful.spawn({ "env", "MOZ_USE_XINPUT2=1", "x-www-browser" })
 	end, { description = "open browser", group = "launcher" }),
 	awful.key({ modkey }, "e", function()
 		awful.spawn("pcmanfm")
@@ -419,6 +626,15 @@ globalkeys = gears.table.join(
 	awful.key({ modkey }, "g", function()
 		awful.spawn("goldendict")
 	end, { description = "open goldendict", group = "launcher" }),
+	awful.key({ modkey }, "d", function()
+		awful.spawn("drawio")
+	end, { description = "open draw.io", group = "launcher" }),
+	awful.key({ modkey, "Shift" }, "d", function()
+		awful.spawn("kicad")
+	end, { description = "open kicad", group = "launcher" }),
+	--####################
+	-- START LAUNCHER APPs
+	--####################
 	awful.key({ modkey }, "Print", function()
 		-- awful.spawn.with_shell(
 		-- 	"scrot -s /tmp/screenshot.png && xclip -selection clipboard -t image/png -i /tmp/screenshot.png"
@@ -431,6 +647,9 @@ globalkeys = gears.table.join(
 	awful.key({ modkey }, "l", function()
 		move_focused_client_right_half()
 	end, { description = "Move window to right half", group = "client" })
+	--########
+	-- END Menubar
+	--########
 )
 
 clientkeys = gears.table.join(
@@ -662,4 +881,34 @@ end)
 client.connect_signal("unfocus", function(c)
 	c.border_color = beautiful.border_normal
 end)
+-- }}}
+
+-- {{{ Session locking
+local session_id = os.getenv("XDG_SESSION_ID")
+local runtime_dir = os.getenv("XDG_RUNTIME_DIR")
+if session_id and runtime_dir
+	and gears.filesystem.file_executable("/usr/bin/xss-lock")
+	and gears.filesystem.file_executable("/usr/bin/xsecurelock") then
+	-- Lock after five minutes of inactivity, matching the GNOME session.
+	awful.spawn({ "xset", "s", "300", "0" }, false)
+	-- Keep one locker per X11 session, including when Awesome reloads.
+	awful.spawn({
+		"flock", "--nonblock", "--close", runtime_dir .. "/awesome-xss-lock-" .. session_id,
+		"xss-lock", "--session", session_id, "--transfer-sleep-lock", "--", "xsecurelock",
+	}, false)
+end
+-- }}}
+
+-- {{{ Touchpad
+local touchpad_name = "ELAN06FA:00 04F3:327E Touchpad"
+awful.spawn({ "xinput", "set-prop", touchpad_name, "libinput Tapping Enabled", "1" }, false)
+awful.spawn({ "xinput", "set-prop", touchpad_name, "libinput Natural Scrolling Enabled", "1" }, false)
+-- }}}
+
+-- {{{ Display refresh
+-- Force TearFree on the internal AMD display. Set to nil to leave Xorg's default unchanged.
+local tearfree_output = "eDP"
+if tearfree_output then
+	awful.spawn({ "xrandr", "--output", tearfree_output, "--set", "TearFree", "on" }, false)
+end
 -- }}}
