@@ -69,6 +69,7 @@ En otro equipo, usa `xinput list --name-only` para consultar el nombre del panel
 
 - `Super + D` abre Draw.io de escritorio (`drawio`).
 - `Super + Shift + D` abre KiCad (`kicad`).
+- `Super + Shift + X` abre Xournal++ (`xournalpp`).
 
 ## Capturas de pantalla
 

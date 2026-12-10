@@ -611,6 +611,9 @@ local globalkeys = {
 	awful.key({ modkey, "Shift" }, "d", function()
 		awful.spawn("kicad")
 	end, { description = "open kicad", group = "launcher" }),
+	awful.key({ modkey, "Shift" }, "x", function()
+		awful.spawn("xournalpp")
+	end, { description = "open Xournal++", group = "launcher" }),
 	--####################
 	-- START LAUNCHER APPs
 	--####################

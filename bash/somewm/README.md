@@ -7,7 +7,7 @@ Configuración de prueba para **SomeWM 1.4.7**, la línea que conserva la interf
 | Función | Configuración en SomeWM |
 |---|---|
 | Atajos y escritorio | Tecla `Super`, nueve espacios de trabajo, distribución de ventanas, reglas, barra y lanzadores de la configuración de Awesome. |
-| Lanzadores de diseño | `Super + D` abre Draw.io y `Super + Shift + D` abre KiCad. |
+| Lanzadores de diseño | `Super + D` abre Draw.io, `Super + Shift + D` abre KiCad y `Super + Shift + X` abre Xournal++. |
 | Terminal | `Super + Enter` abre XFCE Terminal como aplicación Wayland, sin reutilizar un proceso de la sesión padre. |
 | Brillo y energía | `Fn + F5/F6` usa `brightnessctl` y muestra el porcentaje resultante. `Super + W` → **Power** consulta los perfiles y el límite de carga con los mismos servicios que GNOME. |
 | Audio y micrófono | Los [atajos multimedia `F1` a `F4`](../awesome/README.md#audio-y-micrófono) controlan la salida y el micrófono predeterminados con `wpctl` y muestran el porcentaje y si están silenciados. |
