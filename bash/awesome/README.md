@@ -84,6 +84,20 @@ Pulsa `Super + Impr Pant` y arrastra para seleccionar una región. `scrot` toma 
 
 ## Energía y carga de la batería
 
+Junto al reloj, la barra muestra el perfil activo: **Power Saver**, **Balanced** o **Performance**. El modo **Performance** aparece resaltado en ámbar. El indicador se actualiza también cuando el perfil cambia fuera de Awesome; no cambia el perfil por sí solo.
+
+Al lado, **Battery** muestra el porcentaje de carga que reporta UPower y añade **Charging** mientras la batería se está cargando. El indicador se actualiza automáticamente.
+
+### Orden de los indicadores de la barra
+
+Edita `right_bar_order` al inicio del bloque `Wibar` de [`rc.lua`](rc.lua). La lista se lee de izquierda a derecha. Por ejemplo, esta variante pone la batería antes del perfil de energía:
+
+```lua
+local right_bar_order = { "touch_keyboard", "keyboard_layout", "tray", "battery", "power", "clock", "window_layout" }
+```
+
+`touch_keyboard` es el botón de Onboard, `keyboard_layout` la distribución del teclado, `tray` la bandeja, `clock` el reloj y `window_layout` el selector de disposición de ventanas. Quita un nombre para ocultar ese elemento. Recarga con `Super + Ctrl + R` para aplicar el orden.
+
 Abre el menú principal con `Super + W` y selecciona **Power**. En **Power Profile** puedes elegir ahorro, equilibrado o alto rendimiento. En **Battery Charging** puedes activar el modo de conservación de este Lenovo, con un límite cercano al 80 %, o permitir la carga completa. La opción marcada como **active** se consulta al abrir el menú.
 
 El menú usa `power-profiles-daemon` y UPower, los mismos servicios que usa GNOME. No aplica ningún ajuste al iniciar Awesome. El control de carga consulta la batería interna `BAT0` y solo funciona si UPower expone su límite de carga.

@@ -9,7 +9,7 @@ Configuración de prueba para **SomeWM 1.4.7**, la línea que conserva la interf
 | Atajos y escritorio | Tecla `Super`, nueve espacios de trabajo, distribución de ventanas, reglas, barra y lanzadores de la configuración de Awesome. |
 | Lanzadores de diseño | `Super + D` abre Draw.io, `Super + Shift + D` abre KiCad y `Super + Shift + X` abre Xournal++. |
 | Terminal | `Super + Enter` abre LXTerminal como aplicación Wayland, sin reutilizar un proceso de la sesión padre. |
-| Brillo y energía | `Fn + F5/F6` usa `brightnessctl` y muestra el porcentaje resultante. `Super + W` → **Power** consulta los perfiles y el límite de carga con los mismos servicios que GNOME. |
+| Brillo y energía | `Fn + F5/F6` muestra el brillo resultante. Junto al reloj aparecen el perfil activo, con **Performance** en ámbar, y el porcentaje de batería, con **Charging** mientras se carga. `Super + W` → **Power** permite cambiar el perfil y el límite de carga. |
 | Audio y micrófono | Los [atajos multimedia `F1` a `F4`](../awesome/README.md#audio-y-micrófono) controlan la salida y el micrófono predeterminados con `wpctl` y muestran el porcentaje y si están silenciados. |
 | Pantallas | `Fn + F7` o `Super + P` abre `wdisplays`; `Super + Shift + P` abre el lanzador de aplicaciones. En una sesión anidada, GNOME puede interceptar el atajo de pantallas y `wdisplays` solo ve las salidas de SomeWM. |
 | Panel táctil | Distribución de teclado latinoamericana, toques para clic izquierdo, derecho y central con uno, dos y tres dedos, y desplazamiento natural. SomeWM configura el panel táctil directamente, sin `xinput` ni cambios al mouse externo. |
@@ -17,6 +17,8 @@ Configuración de prueba para **SomeWM 1.4.7**, la línea que conserva la interf
 | Bloqueo y suspensión | En sesión nativa, `swayidle` solicita el bloqueo con `swaylock` tras 5 minutos de inactividad y antes de suspender. SomeWM solicita la suspensión tras 15 minutos de inactividad. El botón de encendido usa la misma política del sistema que Awesome. |
 
 El ajuste `TearFree` de Awesome queda en Xorg y no se ejecuta en SomeWM. La bandeja de Wayland es compatible con aplicaciones que usan StatusNotifierItem; un icono que solo use el protocolo de bandeja de X11 puede no aparecer.
+
+Para reordenar u ocultar los elementos de la derecha de la barra, edita `right_bar_order` al inicio del bloque `Wibar` de [`rc.lua`](rc.lua). Por ejemplo, pon `"battery"` antes de `"power"` para mostrar primero la batería. Recarga con `Super + Ctrl + R` para aplicar el cambio.
 
 ## Instalar lo necesario en Debian Forky
 
@@ -28,9 +30,23 @@ bash/somewm/install.sh build
 bash/somewm/install.sh check
 ```
 
-- **`dependencies`** usa APT y es el único paso que requiere `sudo`. La lista exacta está en [`install.sh`](install.sh): Meson, Ninja, compilador C, Lua 5.3 con LGI, cabeceras de `wlroots` 0.20 y sus bibliotecas; también XWayland, LXTerminal, XFCE Terminal, D-Bus, `brightnessctl`, WirePlumber (`wpctl`), `grim`, `slurp`, `wl-clipboard`, `swayidle`, `swaylock` y `wdisplays`. Los lanzadores de Gnote, PCManFM, GoldenDict, navegador y KiCad reutilizan las aplicaciones instaladas. El menú de energía requiere UPower y `power-profiles-daemon`, ya disponibles en este portátil; no instala ni habilita otro gestor.
+- **`dependencies`** instala los paquetes mediante APT y requiere `sudo`. La lista exacta está en [`install.sh`](install.sh): Meson, Ninja, compilador C, Lua 5.3 con LGI, cabeceras de `wlroots` 0.20 y sus bibliotecas; también XWayland, LXTerminal, XFCE Terminal, D-Bus, `brightnessctl`, WirePlumber (`wpctl`), `grim`, `slurp`, `wl-clipboard`, `swayidle`, `swaylock` y `wdisplays`. Los lanzadores de Gnote, PCManFM, GoldenDict, navegador y KiCad reutilizan las aplicaciones instaladas. El menú de energía requiere UPower y `power-profiles-daemon`, ya disponibles en este portátil; no instala ni habilita otro gestor.
 - **`build`** usa una versión y revisión fijas. Compila con las bibliotecas de Debian e instala el binario y sus recursos en `~/.local/opt/somewm-1.4.7/`, sin `sudo`, sin modificar el `PATH` y sin registrar una nueva sesión en GDM. El directorio temporal de compilación se elimina al terminar. Para usar otro destino, define `SOMEWM_PREFIX` en todos los pasos que usan el binario.
 - **`check`** ejecuta el comprobador de SomeWM sobre el archivo del repositorio. Detecta sintaxis y patrones incompatibles sin arrancar el compositor. No sustituye una prueba de la sesión.
+
+## Añadir SomeWM al selector de GDM
+
+Después de compilar, ejecuta desde la raíz del repositorio como el usuario que va a usar SomeWM:
+
+```bash
+bash/somewm/install.sh register-session
+```
+
+El comando primero verifica el binario y `rc.lua`. Luego usa `sudo` para instalar el lanzador en `/usr/local/bin/swissknife-somewm-session` y la entrada en `/usr/local/share/wayland-sessions/swissknife-somewm.desktop`. El lanzador usa enlaces al binario y a `rc.lua` guardados en `~/.config/somewm/swissknife-gdm/` (o bajo `XDG_CONFIG_HOME`). La opción aparece en el selector de todo el equipo, pero solo arranca para las cuentas donde se haya ejecutado el registro.
+
+Guarda tu trabajo y cierra sesión. En GDM, selecciona tu usuario y elige **SomeWM (Wayland)** en el engranaje antes de iniciar sesión. No es necesario reiniciar el equipo. **Super + Shift + Q** vuelve a GDM, donde puedes seleccionar Awesome, GNOME u otra sesión disponible. Si no aparece la entrada al volver al selector, comprueba que GDM sigue ofreciendo sesiones Wayland y que ambos archivos se instalaron.
+
+Para retirar la opción del selector, elimina únicamente `/usr/local/share/wayland-sessions/swissknife-somewm.desktop` con `sudo`. Esto no desinstala SomeWM ni afecta a otras sesiones.
 
 ## Primera prueba, en una ventana dentro de GNOME
 
@@ -49,13 +65,13 @@ Este modo abre SomeWM dentro de una ventana de GNOME con una sesión D-Bus separ
 
 ## Prueba nativa: bloqueo y suspensión
 
-Después de la prueba anidada, cambia a una consola de texto local, por ejemplo con `Ctrl + Alt + F3`, e inicia sesión. Desde esa consola, en la raíz del repositorio, ejecuta:
+Después de la prueba anidada, puedes iniciar SomeWM desde GDM o desde una consola de texto local. Para usar la consola, cambia con `Ctrl + Alt + F3`, inicia sesión y ejecuta desde la raíz del repositorio:
 
 ```bash
 bash/somewm/install.sh native
 ```
 
-Es una sesión Wayland completa sin registrar una entrada en GDM. `Super + Shift + Q` vuelve a la consola. Antes de probar una suspensión, comprueba el bloqueo manual con `loginctl lock-session "$XDG_SESSION_ID"` desde una terminal abierta en SomeWM. Debes poder desbloquear con la contraseña de tu cuenta.
+El comando `native` inicia una sesión Wayland completa sin pasar por GDM. `Super + Shift + Q` vuelve a la consola. Antes de probar una suspensión en cualquiera de las dos modalidades, comprueba el bloqueo manual con `loginctl lock-session "$XDG_SESSION_ID"` desde una terminal abierta en SomeWM. Debes poder desbloquear con la contraseña de tu cuenta.
 
 ### Cambiar el tiempo de bloqueo
 

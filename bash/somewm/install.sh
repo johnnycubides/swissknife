@@ -9,6 +9,9 @@ SOURCE_URL="https://github.com/trip-zip/somewm.git"
 SOURCE_COMMIT="fe4b52fe60459a1db96cb411fc0e2703e7c38c4e"
 PREFIX="${SOMEWM_PREFIX:-$HOME/.local/opt/somewm-$VERSION}"
 SOMEWM_BIN="$PREFIX/bin/somewm"
+SESSION_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/somewm/swissknife-gdm"
+SESSION_LAUNCHER="/usr/local/bin/swissknife-somewm-session"
+SESSION_ENTRY="/usr/local/share/wayland-sessions/swissknife-somewm.desktop"
 
 BUILD_PACKAGES=(
     build-essential git ca-certificates meson ninja-build pkg-config
@@ -67,6 +70,46 @@ check() {
     "$SOMEWM_BIN" --check "$CONFIG_FILE"
 }
 
+register_session() {
+    if (( EUID == 0 )); then
+        printf 'Run this command as the user who will log in to SomeWM, not with sudo.\n' >&2
+        return 1
+    fi
+    check
+    if ! command -v swayidle >/dev/null || ! command -v swaylock >/dev/null; then
+        printf 'Install swayidle and swaylock with %s dependencies before registering the session.\n' "${0##*/}" >&2
+        return 1
+    fi
+
+    local binary
+    binary="$(realpath -e -- "$SOMEWM_BIN")"
+    if [[ -L "$SESSION_CONFIG" \
+        || ( -e "$SESSION_CONFIG" && ! -d "$SESSION_CONFIG" ) \
+        || ( ( -e "$SESSION_CONFIG/somewm" || -L "$SESSION_CONFIG/somewm" ) \
+            && $(readlink -- "$SESSION_CONFIG/somewm") != "$binary" ) \
+        || ( ( -e "$SESSION_CONFIG/rc.lua" || -L "$SESSION_CONFIG/rc.lua" ) \
+            && $(readlink -- "$SESSION_CONFIG/rc.lua") != "$CONFIG_FILE" ) ]]; then
+        printf 'Different session configuration already exists in %s. Nothing was replaced.\n' "$SESSION_CONFIG" >&2
+        return 1
+    fi
+    if [[ -L "$SESSION_LAUNCHER" ]] || { [[ -e "$SESSION_LAUNCHER" ]] && ! cmp -s -- "$SCRIPT_DIR/gdm-session.sh" "$SESSION_LAUNCHER"; }; then
+        printf 'Different session launcher already exists at %s. Nothing was replaced.\n' "$SESSION_LAUNCHER" >&2
+        return 1
+    fi
+    if [[ -L "$SESSION_ENTRY" ]] || { [[ -e "$SESSION_ENTRY" ]] && ! cmp -s -- "$SCRIPT_DIR/swissknife-somewm.desktop" "$SESSION_ENTRY"; }; then
+        printf 'Different session entry already exists at %s. Nothing was replaced.\n' "$SESSION_ENTRY" >&2
+        return 1
+    fi
+
+    sudo -v
+    mkdir -p -- "$SESSION_CONFIG"
+    [[ -L "$SESSION_CONFIG/somewm" ]] || ln -s -- "$binary" "$SESSION_CONFIG/somewm"
+    [[ -L "$SESSION_CONFIG/rc.lua" ]] || ln -s -- "$CONFIG_FILE" "$SESSION_CONFIG/rc.lua"
+    sudo install -D -m 0755 -- "$SCRIPT_DIR/gdm-session.sh" "$SESSION_LAUNCHER"
+    sudo install -D -m 0644 -- "$SCRIPT_DIR/swissknife-somewm.desktop" "$SESSION_ENTRY"
+    printf 'Registered SomeWM (Wayland). Select it from the GDM login screen.\n'
+}
+
 nested() {
     if [[ ! -x "$SOMEWM_BIN" ]]; then
         printf 'SomeWM is not installed at %s. Run %s build first.\n' "$SOMEWM_BIN" "${0##*/}" >&2
@@ -102,10 +145,11 @@ native() {
 }
 
 help() {
-    printf 'Usage: %s [dependencies|build|check|nested|native|help]\n' "${0##*/}"
+    printf 'Usage: %s [dependencies|build|check|register-session|nested|native|help]\n' "${0##*/}"
     printf '  dependencies  Install build and runtime packages with APT (uses sudo).\n'
     printf '  build         Build SomeWM %s and install it under %s.\n' "$VERSION" "$PREFIX"
     printf '  check         Run the SomeWM configuration checker.\n'
+    printf '  register-session  Add SomeWM (Wayland) to the GDM login screen (uses sudo).\n'
     printf '  nested        Launch in a window from an existing GNOME Wayland session.\n'
     printf '  native        Launch a full Wayland session from a local text console.\n'
     printf 'Configuration: %s\n' "$CONFIG_FILE"
@@ -115,6 +159,7 @@ case "${1:-help}" in
     dependencies) dependencies ;;
     build) build ;;
     check) check ;;
+    register-session) register_session ;;
     nested) nested ;;
     native) native ;;
     help|-h|--help) help ;;

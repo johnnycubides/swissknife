@@ -257,8 +257,69 @@ menubar.utils.terminal = terminal -- Set the terminal for applications that requ
 mykeyboardlayout = awful.widget.keyboardlayout()
 
 -- {{{ Wibar
+-- Right side of the bar, from left to right. Remove a name to hide its widget.
+local right_bar_order = { "touch_keyboard", "keyboard_layout", "tray", "power", "battery", "clock", "window_layout" }
+
 -- Create a textclock widget
 mytextclock = wibox.widget.textclock()
+
+local function watch_power_properties(service, path, interface, update)
+	local lgi = require("lgi")
+	local Gio = lgi.Gio
+	local proxy = Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.DO_NOT_AUTO_START,
+		nil, service, path, interface, nil)
+	if not proxy then
+		return
+	end
+
+	local handler = proxy.on_g_properties_changed:connect(update)
+	awesome.connect_signal("exit", function()
+		lgi.GObject.signal_handler_disconnect(proxy, handler)
+	end)
+	update(proxy)
+end
+
+local function make_power_profile_indicator()
+	local widget = wibox.widget.textbox("  Power: Unavailable  ")
+	local service = "org.freedesktop.UPower.PowerProfiles"
+	watch_power_properties(service, "/org/freedesktop/UPower/PowerProfiles", service, function(proxy)
+		local active = proxy:get_cached_property("ActiveProfile")
+		local profile = active and active.value
+		for _, option in ipairs(profiles) do
+			if option[2] == profile then
+				if profile == "performance" then
+					widget:set_markup('  <span foreground="#ffb454"><b>Power: Performance</b></span>  ')
+				else
+					widget:set_text("  Power: " .. option[1] .. "  ")
+				end
+				return
+			end
+		end
+		widget:set_text("  Power: Unavailable  ")
+	end)
+	return widget
+end
+
+local function make_battery_indicator()
+	local widget = wibox.widget.textbox("  Battery: Unavailable  ")
+	watch_power_properties("org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
+		"org.freedesktop.UPower.Device", function(proxy)
+		local present = proxy:get_cached_property("IsPresent")
+		local percentage = proxy:get_cached_property("Percentage")
+		if not (present and present.value and percentage) then
+			widget:set_text("  Battery: Unavailable  ")
+			return
+		end
+		local state = proxy:get_cached_property("State")
+		-- UPower State 1 means the battery is charging.
+		local suffix = state and state.value == 1 and " (Charging)" or ""
+		widget:set_text(string.format("  Battery: %.0f%%%s  ", percentage.value, suffix))
+	end)
+	return widget
+end
+
+local power_profile_indicator = make_power_profile_indicator()
+local battery_indicator = make_battery_indicator()
 
 -- Create a wibox for each screen and add it
 local taglist_buttons = gears.table.join(
@@ -391,11 +452,23 @@ awful.screen.connect_for_each_screen(function(s)
 
 	-- Create the wibox
 	s.mywibox = awful.wibar({ position = "top", screen = s })
-	local right_widgets = wibox.layout.fixed.horizontal()
+	local widgets = {
+		keyboard_layout = mykeyboardlayout,
+		tray = wibox.widget.systray(),
+		power = power_profile_indicator,
+		battery = battery_indicator,
+		clock = mytextclock,
+		window_layout = s.mylayoutbox,
+	}
 	if gears.filesystem.file_executable("/usr/bin/onboard") then
-		right_widgets:add(make_touch_keyboard_button())
+		widgets.touch_keyboard = make_touch_keyboard_button()
 	end
-	right_widgets:add(mykeyboardlayout, wibox.widget.systray(), mytextclock, s.mylayoutbox)
+	local right_widgets = wibox.layout.fixed.horizontal()
+	for _, name in ipairs(right_bar_order) do
+		if widgets[name] then
+			right_widgets:add(widgets[name])
+		end
+	end
 
 	-- Add widgets to the wibox
 	s.mywibox:setup({

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=SomeWM (Wayland)
+Comment=An AwesomeWM-compatible Wayland compositor
+Exec=/usr/local/bin/swissknife-somewm-session
+TryExec=/usr/local/bin/swissknife-somewm-session
+Type=Application
