@@ -22,7 +22,7 @@ BUILD_PACKAGES=(
 DESKTOP_PACKAGES=(
     gir1.2-glib-2.0 gir1.2-freedesktop gir1.2-pango-1.0
     gir1.2-gdkpixbuf-2.0 gir1.2-rsvg-2.0
-    dbus-daemon xwayland xfce4-terminal xdg-utils brightnessctl wireplumber
+    dbus-daemon xwayland lxterminal xfce4-terminal xdg-utils brightnessctl wireplumber
     grim slurp wl-clipboard swayidle swaylock wdisplays
 )
 

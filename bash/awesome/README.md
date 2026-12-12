@@ -8,7 +8,7 @@ Para preparar una instalación de AwesomeWM en Debian o Ubuntu, ejecuta desde la
 bash/awesome/install.sh all
 ```
 
-El script instala con APT las dependencias que falten (`brightnessctl`, `wpctl`, `xinput`, `xrandr`, `arandr`, `scrot`, `xclip`, `xss-lock` y `xsecurelock`) y enlaza el [`rc.lua`](rc.lua) del repositorio en `~/.config/awesome/rc.lua`. En Debian y Ubuntu, `wpctl` viene en `wireplumber` y `xrandr` en `x11-xserver-utils`. Si defines `XDG_CONFIG_HOME`, se usa esa ruta en lugar de `~/.config`. Si el enlace ya es correcto, se mantiene. El instalador no sobrescribe una configuración existente ni cambia la política del botón de encendido con `all`.
+El script instala con APT las dependencias que falten (`brightnessctl`, `wpctl`, `xinput`, `xrandr`, `arandr`, `scrot`, `xclip`, `xss-lock`, `xsecurelock` y `xprintidle`) y enlaza el [`rc.lua`](rc.lua) del repositorio en `~/.config/awesome/rc.lua`. En Debian y Ubuntu, `wpctl` viene en `wireplumber` y `xrandr` en `x11-xserver-utils`. Si defines `XDG_CONFIG_HOME`, se usa esa ruta en lugar de `~/.config`. Si el enlace ya es correcto, se mantiene. El instalador no sobrescribe una configuración existente ni cambia la política del botón de encendido con `all`.
 
 Usa `bash/awesome/install.sh brightnessctl` para instalar solo la herramienta de brillo, o `bash/awesome/install.sh install` para crear solo el enlace. Sin argumentos, el script solo crea el enlace. En distribuciones sin APT, puedes instalar las dependencias con el gestor de paquetes de tu distribución.
 
@@ -65,8 +65,9 @@ En otro equipo, usa `xinput list --name-only` para consultar el nombre del panel
 
 `Super + B` abre el navegador configurado en `x-www-browser` con `MOZ_USE_XINPUT2=1`. Cuando ese navegador es Firefox, el ajuste habilita los gestos de la pantalla táctil en X11, incluido el zoom con dos dedos. Si Firefox ya está abierto, ciérralo completamente antes de usar el atajo: la variable se lee al iniciar el proceso. El ajuste solo se aplica a este lanzador de Awesome.
 
-## Lanzadores de diseño
+## Lanzadores
 
+- `Super + Enter` abre LXTerminal. Si no está instalado en Debian o Ubuntu, usa `sudo apt install lxterminal`.
 - `Super + D` abre Draw.io de escritorio (`drawio`).
 - `Super + Shift + D` abre KiCad (`kicad`).
 - `Super + Shift + X` abre Xournal++ (`xournalpp`).
@@ -83,7 +84,7 @@ El menú usa `power-profiles-daemon` y UPower, los mismos servicios que usa GNOM
 
 ### Bloqueo y suspensión
 
-Con `xss-lock` y `xsecurelock` instalados, Awesome bloquea la sesión X11 tras **5 minutos de inactividad** y solicita el bloqueo antes de suspender. El modo de bloqueo no cambia los perfiles de energía ni activa la suspensión automática por inactividad.
+Con `xss-lock` y `xsecurelock` instalados, Awesome bloquea la sesión X11 tras **5 minutos de inactividad** y solicita el bloqueo antes de suspender. El bloqueo no cambia los perfiles de energía.
 
 1. Instala los componentes desde la raíz del repositorio: `bash/awesome/install.sh screen-lock`. Este paso usa `sudo`.
 2. Recarga Awesome con `Super + Ctrl + R`. En una terminal abierta en Awesome, ejecuta `xset s activate` y comprueba que aparece el bloqueo y puedes volver a entrar con tu contraseña.
@@ -105,6 +106,14 @@ awful.spawn({ "xset", "s", "300", "0" }, false)
 Por ejemplo, usa `120` para 2 minutos, `600` para 10 o `900` para 15. Deja el último `0` sin cambios y recarga con `Super + Ctrl + R`.
 
 Para probar 10 minutos solo en la sesión actual, ejecuta `xset s 600 0` sin editar el archivo. Al recargar Awesome se vuelve a aplicar el valor guardado en `rc.lua`. Este tiempo no cambia la suspensión al cerrar la tapa ni al pulsar el botón de encendido.
+
+#### Suspensión automática por inactividad
+
+Awesome solicita la suspensión tras **15 minutos sin actividad**, tanto con batería como conectado. Comprueba la inactividad cada 15 segundos. Solo suspende si la sesión de Awesome está activa y ya está bloqueada, y si el sistema no tiene un inhibidor que impida la inactividad o la suspensión. No cambia los tiempos de apagado de pantalla, la acción del botón ni la de la tapa.
+
+Con el bloqueo ya configurado, instala el medidor de inactividad de X11 con `bash/awesome/install.sh idle-suspend` desde la raíz del repositorio. El comando usa `sudo` si falta `xprintidle`. Recarga Awesome con `Super + Ctrl + R` y, con tu trabajo guardado, deja el equipo sin usar para comprobar que suspende y pide la contraseña al despertar.
+
+En el bloque `Idle suspension` de [`rc.lua`](rc.lua), ajusta `idle_suspend_minutes` en minutos o ponlo en `nil` para desactivar solo la suspensión por inactividad. Recarga Awesome para aplicar el cambio. Esta política no se aplica a GNOME ni a SomeWM.
 
 ## Referencias
 

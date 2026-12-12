@@ -534,8 +534,8 @@ local globalkeys = {
 
 	-- Standard program
 	awful.key({ modkey }, "Return", function()
-		awful.spawn(terminal)
-	end, { description = "open a terminal", group = "launcher" }),
+		awful.spawn({ "env", "GDK_BACKEND=wayland", "lxterminal", "--no-remote" })
+	end, { description = "open LXTerminal", group = "launcher" }),
 	awful.key({ modkey, "Control" }, "r", awesome.restart, { description = "reload awesome", group = "awesome" }),
 	awful.key({ modkey, "Shift" }, "q", awesome.quit, { description = "quit awesome", group = "awesome" }),
 
@@ -887,8 +887,10 @@ client.connect_signal("unfocus", function(c)
 end)
 -- }}}
 
--- {{{ Session locking
+-- {{{ Session locking and idle suspension
 local lock_timeout_seconds = 300
+local idle_suspend_minutes = 15 -- Set to nil to disable automatic suspension.
+local session_id = os.getenv("XDG_SESSION_ID")
 local runtime_dir = os.getenv("XDG_RUNTIME_DIR")
 local wayland_display = os.getenv("WAYLAND_DISPLAY")
 -- A nested compositor must not participate in the host's sleep policy.
@@ -904,5 +906,40 @@ if os.getenv("SOMEWM_SESSION") == "native" and runtime_dir and wayland_display
 		"before-sleep", lock_command,
 		"lock", lock_command,
 	}, false)
+
+	if idle_suspend_minutes and session_id then
+		local timer_name = "idle-suspend"
+		local blocked_actions = {
+			"busctl", "--system", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
+			"org.freedesktop.login1.Manager", "BlockInhibited",
+		}
+		local function still_idle_and_locked()
+			local timeout = awesome.idle_timeouts[timer_name]
+			return timeout and timeout.fired and not awesome.idle_inhibited and awesome.lock_mechanism == "ext"
+		end
+
+		awesome.set_idle_timeout(timer_name, idle_suspend_minutes * 60, function()
+			if not still_idle_and_locked() then
+				return
+			end
+			run_power_command({ "loginctl", "show-session", session_id, "-p", "Active", "--value" }, function(active)
+				if active ~= "yes" then
+					return
+				end
+				run_power_command(blocked_actions, function(blocked)
+					local actions = blocked and blocked:match('^s "([%w:-]*)"$')
+					if not actions or (":" .. actions .. ":"):find(":idle:", 1, true)
+						or (":" .. actions .. ":"):find(":sleep:", 1, true) or not still_idle_and_locked() then
+						return
+					end
+					run_power_command({ "systemctl", "--no-ask-password", "--check-inhibitors=yes", "suspend" }, function(result)
+						if result == nil then
+							show_media_status("Power", "Idle suspend request failed.")
+						end
+					end)
+				end)
+			end)
+		end)
+	end
 end
 -- }}}

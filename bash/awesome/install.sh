@@ -166,6 +166,20 @@ configure_power_button() {
     printf 'Power button action: suspend. Physical testing is still required.\n'
 }
 
+install_idle_suspend() {
+    if command -v xprintidle >/dev/null; then
+        printf 'xprintidle is already installed.\n'
+        return
+    fi
+
+    if ! command -v apt-get >/dev/null; then
+        printf 'Install xprintidle with your package manager.\n' >&2
+        return 1
+    fi
+
+    sudo apt-get --no-remove install xprintidle
+}
+
 all() {
     install_brightnessctl
     install_wpctl
@@ -174,16 +188,18 @@ all() {
     install_arandr
     install_screenshot_tools
     install_screen_lock
+    install_idle_suspend
     install
 }
 
 help() {
-    printf 'Usage: %s [all|install|brightnessctl|screen-lock|power-button|help]\n' "${0##*/}"
+    printf 'Usage: %s [all|install|brightnessctl|screen-lock|power-button|idle-suspend|help]\n' "${0##*/}"
     printf '  all           Install Awesome dependencies and link the configuration.\n'
     printf '  install       Link the configuration without overwriting existing files (default).\n'
     printf '  brightnessctl Install only the brightness control tool using APT.\n'
     printf '  screen-lock   Install xss-lock and xsecurelock using APT.\n'
     printf '  power-button  Set the system power button action to suspend after the locker starts.\n'
+    printf '  idle-suspend  Install xprintidle for automatic suspend.\n'
     printf 'Configuration path: %s\n' "$TARGET_RC"
 }
 
@@ -193,6 +209,7 @@ case "${1:-install}" in
     brightnessctl) install_brightnessctl ;;
     screen-lock) install_screen_lock ;;
     power-button) configure_power_button ;;
+    idle-suspend) install_idle_suspend ;;
     help|-h|--help) help ;;
     *) help >&2; exit 1 ;;
 esac

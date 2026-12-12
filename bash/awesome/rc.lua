@@ -554,8 +554,8 @@ globalkeys = gears.table.join(
 
 	-- Standard program
 	awful.key({ modkey }, "Return", function()
-		awful.spawn(terminal)
-	end, { description = "open a terminal", group = "launcher" }),
+		awful.spawn("lxterminal")
+	end, { description = "open LXTerminal", group = "launcher" }),
 	awful.key({ modkey, "Control" }, "r", awesome.restart, { description = "reload awesome", group = "awesome" }),
 	awful.key({ modkey, "Shift" }, "q", awesome.quit, { description = "quit awesome", group = "awesome" }),
 
@@ -889,9 +889,10 @@ end)
 -- {{{ Session locking
 local session_id = os.getenv("XDG_SESSION_ID")
 local runtime_dir = os.getenv("XDG_RUNTIME_DIR")
-if session_id and runtime_dir
+local screen_lock_available = session_id and runtime_dir
 	and gears.filesystem.file_executable("/usr/bin/xss-lock")
-	and gears.filesystem.file_executable("/usr/bin/xsecurelock") then
+	and gears.filesystem.file_executable("/usr/bin/xsecurelock")
+if screen_lock_available then
 	-- Lock after five minutes of inactivity, matching the GNOME session.
 	awful.spawn({ "xset", "s", "300", "0" }, false)
 	-- Keep one locker per X11 session, including when Awesome reloads.
@@ -899,6 +900,65 @@ if session_id and runtime_dir
 		"flock", "--nonblock", "--close", runtime_dir .. "/awesome-xss-lock-" .. session_id,
 		"xss-lock", "--session", session_id, "--transfer-sleep-lock", "--", "xsecurelock",
 	}, false)
+end
+-- }}}
+
+-- {{{ Idle suspension
+local idle_suspend_minutes = 15 -- Set to nil to disable automatic suspension.
+if idle_suspend_minutes and screen_lock_available and gears.filesystem.file_executable("/usr/bin/xprintidle") then
+	local idle_limit_ms = idle_suspend_minutes * 60 * 1000
+	local idle_check_running = false
+	local suspend_requested = false
+	local session_status = { "loginctl", "show-session", session_id, "-p", "Active", "-p", "LockedHint" }
+	local blocked_actions = {
+		"busctl", "--system", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
+		"org.freedesktop.login1.Manager", "BlockInhibited",
+	}
+
+	local function check_idle_suspend()
+		if idle_check_running then
+			return true
+		end
+		idle_check_running = true
+		run_power_command({ "xprintidle" }, function(output)
+			local idle_ms = tonumber(output)
+			if not idle_ms or idle_ms < idle_limit_ms or suspend_requested then
+				if idle_ms and idle_ms < idle_limit_ms then
+					suspend_requested = false
+				end
+				idle_check_running = false
+				return
+			end
+
+			run_power_command(session_status, function(status)
+				local properties = "\n" .. (status or "") .. "\n"
+				if not properties:find("\nActive=yes\n", 1, true)
+					or not properties:find("\nLockedHint=yes\n", 1, true) then
+					idle_check_running = false
+					return
+				end
+				run_power_command(blocked_actions, function(blocked)
+					local actions = blocked and blocked:match('^s "([%w:-]*)"$')
+					if not actions or (":" .. actions .. ":"):find(":idle:", 1, true)
+						or (":" .. actions .. ":"):find(":sleep:", 1, true) then
+						idle_check_running = false
+						return
+					end
+					-- Request sleep once per idle period, even if the laptop wakes without input.
+					suspend_requested = true
+					run_power_command({ "systemctl", "--no-ask-password", "--check-inhibitors=yes", "suspend" }, function(result)
+						idle_check_running = false
+						if result == nil then
+							show_media_status("Power", "Idle suspend request failed.")
+						end
+					end)
+				end)
+			end)
+		end)
+		return true
+	end
+
+	gears.timer.start_new(15, check_idle_suspend)
 end
 -- }}}
 
