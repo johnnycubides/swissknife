@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SOURCE_RC="$SCRIPT_DIR/rc.lua"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/awesome"
 TARGET_RC="$CONFIG_DIR/rc.lua"
+LOCKER_CONFIG="$CONFIG_DIR/screen-locker"
 POWER_POLICY="$SCRIPT_DIR/logind-power-button.conf"
 POWER_POLICY_TARGET="/etc/systemd/logind.conf.d/60-awesome-power-button.conf"
 
@@ -137,7 +138,10 @@ install_screen_lock() {
 }
 
 configure_power_button() {
-    if ! pgrep -u "$UID" -x xss-lock >/dev/null; then
+    if ! systemd-inhibit --list --no-legend --no-pager | awk -v uid="$UID" '
+        ($1 == "xss-lock" || $1 == "xfce4-screensaver") && $2 == uid && $5 == "sleep" && $NF == "delay" { ready = 1 }
+        END { exit !ready }
+    '; then
         printf 'Start the Awesome screen locker before applying the power button policy.\n' >&2
         return 1
     fi
@@ -164,6 +168,32 @@ configure_power_button() {
         return 1
     fi
     printf 'Power button action: suspend. Physical testing is still required.\n'
+}
+
+configure_touch_unlock() {
+    if ! command -v xfce4-screensaver >/dev/null || ! command -v xfconf-query >/dev/null || ! command -v onboard >/dev/null; then
+        printf 'Install xfce4-screensaver and onboard using APT, then run this command again.\n' >&2
+        return 1
+    fi
+    if [[ -L "$LOCKER_CONFIG" || ( -e "$LOCKER_CONFIG" && ! -f "$LOCKER_CONFIG" ) ]]; then
+        printf 'Unexpected locker configuration path: %s\n' "$LOCKER_CONFIG" >&2
+        return 1
+    fi
+
+    local channel=xfce4-screensaver
+    local setting
+    for setting in /saver/enabled /saver/idle-activation/enabled /lock/enabled /lock/saver-activation/enabled \
+        /lock/sleep-activation /lock/embedded-keyboard/enabled /lock/embedded-keyboard/displayed; do
+        xfconf-query -c "$channel" -p "$setting" -n -t bool -s true
+    done
+    xfconf-query -c "$channel" -p /saver/mode -n -t int -s 0
+    xfconf-query -c "$channel" -p /saver/idle-activation/delay -n -t int -s 5
+    xfconf-query -c "$channel" -p /lock/saver-activation/delay -n -t int -s 0
+    xfconf-query -c "$channel" -p /lock/embedded-keyboard/command -n -t string -s 'onboard -e'
+
+    mkdir -p -- "$CONFIG_DIR"
+    printf 'xfce\n' > "$LOCKER_CONFIG"
+    printf 'Touch unlock is configured. Sign out of Awesome and sign back in to switch lockers.\n'
 }
 
 install_idle_suspend() {
@@ -193,11 +223,12 @@ all() {
 }
 
 help() {
-    printf 'Usage: %s [all|install|brightnessctl|screen-lock|power-button|idle-suspend|help]\n' "${0##*/}"
+    printf 'Usage: %s [all|install|brightnessctl|screen-lock|touch-unlock|power-button|idle-suspend|help]\n' "${0##*/}"
     printf '  all           Install Awesome dependencies and link the configuration.\n'
     printf '  install       Link the configuration without overwriting existing files (default).\n'
     printf '  brightnessctl Install only the brightness control tool using APT.\n'
     printf '  screen-lock   Install xss-lock and xsecurelock using APT.\n'
+    printf '  touch-unlock  Configure XFCE Screensaver with Onboard for the next Awesome login.\n'
     printf '  power-button  Set the system power button action to suspend after the locker starts.\n'
     printf '  idle-suspend  Install xprintidle for automatic suspend.\n'
     printf 'Configuration path: %s\n' "$TARGET_RC"
@@ -208,6 +239,7 @@ case "${1:-install}" in
     install) install ;;
     brightnessctl) install_brightnessctl ;;
     screen-lock) install_screen_lock ;;
+    touch-unlock) configure_touch_unlock ;;
     power-button) configure_power_button ;;
     idle-suspend) install_idle_suspend ;;
     help|-h|--help) help ;;

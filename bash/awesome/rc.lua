@@ -315,6 +315,37 @@ local function set_wallpaper(s)
 	end
 end
 
+local function make_touch_keyboard_button()
+	local button = wibox.widget.textbox("  ⌨  Keyboard  ")
+	button:buttons(gears.table.join(awful.button({}, 1, function()
+		awful.spawn.easy_async({
+			"gdbus", "call", "--session", "--timeout", "2", "--dest", "org.freedesktop.DBus",
+			"--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner", "org.onboard.Onboard",
+		}, function(stdout, _, _, exit_code)
+			if exit_code ~= 0 then
+				naughty.notify({ title = "Keyboard", text = "Could not toggle Onboard." })
+				return
+			end
+			-- Calling ToggleVisible on a new D-Bus instance can hide its first window.
+			local action = stdout:match("^%(true,%)") and "ToggleVisible" or "Show"
+			awful.spawn.easy_async({
+				"gdbus", "call", "--session", "--timeout", "3", "--dest", "org.onboard.Onboard",
+				"--object-path", "/org/onboard/Onboard/Keyboard", "--method", "org.onboard.Onboard.Keyboard." .. action,
+			}, function(_, stderr, _, status)
+				if status == 0 then
+					return
+				end
+				if stderr:find("org.freedesktop.DBus.Error.ServiceUnknown", 1, true) then
+					awful.spawn("onboard", false)
+				else
+					naughty.notify({ title = "Keyboard", text = "Could not toggle Onboard." })
+				end
+			end)
+		end)
+	end)))
+	return button
+end
+
 -- Re-set wallpaper when a screen's geometry changes (e.g. different resolution)
 screen.connect_signal("property::geometry", set_wallpaper)
 
@@ -360,6 +391,11 @@ awful.screen.connect_for_each_screen(function(s)
 
 	-- Create the wibox
 	s.mywibox = awful.wibar({ position = "top", screen = s })
+	local right_widgets = wibox.layout.fixed.horizontal()
+	if gears.filesystem.file_executable("/usr/bin/onboard") then
+		right_widgets:add(make_touch_keyboard_button())
+	end
+	right_widgets:add(mykeyboardlayout, wibox.widget.systray(), mytextclock, s.mylayoutbox)
 
 	-- Add widgets to the wibox
 	s.mywibox:setup({
@@ -371,13 +407,7 @@ awful.screen.connect_for_each_screen(function(s)
 			s.mypromptbox,
 		},
 		s.mytasklist, -- Middle widget
-		{ -- Right widgets
-			layout = wibox.layout.fixed.horizontal,
-			mykeyboardlayout,
-			wibox.widget.systray(),
-			mytextclock,
-			s.mylayoutbox,
-		},
+		right_widgets,
 	})
 end)
 -- }}}
@@ -448,6 +478,16 @@ local function configure_displays()
 	awful.spawn({ "arandr" }, false)
 end
 
+local locker_config_dir = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
+local locker_config = io.open(locker_config_dir .. "/awesome/screen-locker", "r")
+local touch_unlock = false
+if locker_config then
+	touch_unlock = locker_config:read("*l") == "xfce"
+	locker_config:close()
+end
+touch_unlock = touch_unlock and gears.filesystem.file_executable("/usr/bin/xfce4-screensaver")
+	and gears.filesystem.file_executable("/usr/bin/onboard")
+
 local function suspend_from_power_button()
 	-- Let logind handle the key unless the GDM greeter has reserved it.
 	run_power_command({ "systemd-inhibit", "--list", "--no-legend", "--no-pager" }, function(inhibitors)
@@ -458,7 +498,8 @@ local function suspend_from_power_button()
 			if who == "gdm-greeter" and process == "gsd-media-keys"
 				and line:match("%sblock%s*$") and (":" .. what .. ":"):find(":handle-power-key:", 1, true) then
 				greeter_handles_key = true
-			elseif who == "xss-lock" and user == os.getenv("USER") and what == "sleep" and line:match("%sdelay%s*$") then
+			elseif (who == "xss-lock" or (touch_unlock and who == "xfce4-screensaver"))
+				and user == os.getenv("USER") and what == "sleep" and line:match("%sdelay%s*$") then
 				locker_ready = true
 			end
 		end
@@ -814,6 +855,20 @@ awful.rules.rules = {
 	-- Add titlebars to normal clients and dialogs
 	{ rule_any = { type = { "normal", "dialog" } }, properties = { titlebars_enabled = true } },
 
+	-- Onboard sends keystrokes to the focused application, not to its own window.
+	{
+		rule = { class = "Onboard" },
+		properties = {
+			focus = false,
+			focusable = false,
+			floating = true,
+			ontop = true,
+			skip_taskbar = true,
+			titlebars_enabled = false,
+			placement = awful.placement.no_offscreen,
+		},
+	},
+
 	-- Set Firefox to always map on the tag named "2" on screen 1.
 	-- { rule = { class = "Firefox" },
 	--   properties = { screen = 1, tag = "2" } },
@@ -896,10 +951,18 @@ if screen_lock_available then
 	-- Lock after five minutes of inactivity, matching the GNOME session.
 	awful.spawn({ "xset", "s", "300", "0" }, false)
 	-- Keep one locker per X11 session, including when Awesome reloads.
-	awful.spawn({
+	local command = {
 		"flock", "--nonblock", "--close", runtime_dir .. "/awesome-xss-lock-" .. session_id,
-		"xss-lock", "--session", session_id, "--transfer-sleep-lock", "--", "xsecurelock",
-	}, false)
+	}
+	if touch_unlock then
+		command = gears.table.join(command, {
+			"sh", "-c", 'xfce4-screensaver; exec xss-lock --session "$1" --transfer-sleep-lock -- xsecurelock',
+			"awesome-screen-lock", session_id,
+		})
+	else
+		command = gears.table.join(command, { "xss-lock", "--session", session_id, "--transfer-sleep-lock", "--", "xsecurelock" })
+	end
+	awful.spawn(command, false)
 end
 -- }}}
 
@@ -914,6 +977,48 @@ if idle_suspend_minutes and screen_lock_available and gears.filesystem.file_exec
 		"busctl", "--system", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
 		"org.freedesktop.login1.Manager", "BlockInhibited",
 	}
+
+	local function check_screen_lock(properties, callback)
+		if properties:find("\nLockedHint=yes\n", 1, true) then
+			callback(true)
+		elseif touch_unlock then
+			-- XFCE reports the saver state, not LockedHint. Only use it with immediate locking enabled.
+			run_power_command({ "xfconf-query", "-c", "xfce4-screensaver", "-l", "-v" }, function(settings)
+				local values = "\n" .. (settings or "") .. "\n"
+				if not values:find("\n/lock/enabled +true\n")
+					or not values:find("\n/lock/saver%-activation/enabled +true\n")
+					or not values:find("\n/lock/saver%-activation/delay +0\n") then
+					callback(false)
+					return
+				end
+				run_power_command({
+					"gdbus", "call", "--session", "--timeout", "2", "--dest", "org.xfce.ScreenSaver",
+					"--object-path", "/org/xfce/ScreenSaver", "--method", "org.xfce.ScreenSaver.GetActive",
+				}, function(active) callback(active == "(true,)") end)
+			end)
+		else
+			callback(false)
+		end
+	end
+
+	local function request_idle_suspend()
+		run_power_command(blocked_actions, function(blocked)
+			local actions = blocked and blocked:match('^s "([%w:-]*)"$')
+			if not actions or (":" .. actions .. ":"):find(":idle:", 1, true)
+				or (":" .. actions .. ":"):find(":sleep:", 1, true) then
+				idle_check_running = false
+				return
+			end
+			-- Request sleep once per idle period, even if the laptop wakes without input.
+			suspend_requested = true
+			run_power_command({ "systemctl", "--no-ask-password", "--check-inhibitors=yes", "suspend" }, function(result)
+				idle_check_running = false
+				if result == nil then
+					show_media_status("Power", "Idle suspend request failed.")
+				end
+			end)
+		end)
+	end
 
 	local function check_idle_suspend()
 		if idle_check_running then
@@ -932,26 +1037,16 @@ if idle_suspend_minutes and screen_lock_available and gears.filesystem.file_exec
 
 			run_power_command(session_status, function(status)
 				local properties = "\n" .. (status or "") .. "\n"
-				if not properties:find("\nActive=yes\n", 1, true)
-					or not properties:find("\nLockedHint=yes\n", 1, true) then
+				if not properties:find("\nActive=yes\n", 1, true) then
 					idle_check_running = false
 					return
 				end
-				run_power_command(blocked_actions, function(blocked)
-					local actions = blocked and blocked:match('^s "([%w:-]*)"$')
-					if not actions or (":" .. actions .. ":"):find(":idle:", 1, true)
-						or (":" .. actions .. ":"):find(":sleep:", 1, true) then
+				check_screen_lock(properties, function(locked)
+					if locked then
+						request_idle_suspend()
+					else
 						idle_check_running = false
-						return
 					end
-					-- Request sleep once per idle period, even if the laptop wakes without input.
-					suspend_requested = true
-					run_power_command({ "systemctl", "--no-ask-password", "--check-inhibitors=yes", "suspend" }, function(result)
-						idle_check_running = false
-						if result == nil then
-							show_media_status("Power", "Idle suspend request failed.")
-						end
-					end)
 				end)
 			end)
 		end)

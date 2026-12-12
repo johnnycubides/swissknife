@@ -61,6 +61,12 @@ Al iniciar o recargar Awesome, [`rc.lua`](rc.lua) usa `xinput` para habilitar lo
 
 En otro equipo, usa `xinput list --name-only` para consultar el nombre del panel táctil y actualiza `touchpad_name` en `rc.lua`.
 
+## Teclado táctil
+
+Con **Onboard** instalado (`sudo apt install onboard` en Debian), el botón **Keyboard** en la parte derecha de la barra muestra u oculta el teclado táctil. Toca primero el campo donde quieres escribir y después el botón. Onboard flota encima de la aplicación sin quitarle el foco, para que los toques escriban en el campo seleccionado. El botón no depende de la posición de la bisagra.
+
+El botón se usa con la sesión abierta. Para usar el teclado táctil en el diálogo de contraseña, activa [el desbloqueo táctil](#desbloqueo-táctil).
+
 ## Zoom táctil en Firefox
 
 `Super + B` abre el navegador configurado en `x-www-browser` con `MOZ_USE_XINPUT2=1`. Cuando ese navegador es Firefox, el ajuste habilita los gestos de la pantalla táctil en X11, incluido el zoom con dos dedos. Si Firefox ya está abierto, ciérralo completamente antes de usar el atajo: la variable se lee al iniciar el proceso. El ajuste solo se aplica a este lanzador de Awesome.
@@ -91,13 +97,27 @@ Con `xss-lock` y `xsecurelock` instalados, Awesome bloquea la sesión X11 tras *
 3. Con el bloqueo comprobado, ejecuta `bash/awesome/install.sh power-button`. Este paso instala [`logind-power-button.conf`](logind-power-button.conf) en `/etc/systemd/logind.conf.d/60-awesome-power-button.conf`, recarga `systemd-logind` y verifica que la pulsación corta del botón de encendido tenga la acción `suspend`. Es una política del equipo; GNOME conserva su propia preferencia del botón.
 4. Guarda tu trabajo antes de probar la pulsación corta y comprueba que al despertar la sesión sigue bloqueada. Haz la misma prueba con la tapa usando solo la pantalla interna. La política de la tapa y de la pulsación larga no se modifica.
 
-Si la pantalla de inicio de sesión de GNOME (`gdm-greeter`) reserva el botón, `systemd-logind` puede registrar la pulsación sin suspender. En ese caso, Awesome usa `XF86PowerOff` para solicitar la suspensión al soltar el botón, siempre que la política sea `suspend` y `xss-lock` esté listo. La solicitud respeta los inhibidores de suspensión del sistema. Cuando GDM no reserva la tecla, la acción queda a cargo de `systemd-logind`.
+Si la pantalla de inicio de sesión de GNOME (`gdm-greeter`) reserva el botón, `systemd-logind` puede registrar la pulsación sin suspender. En ese caso, Awesome usa `XF86PowerOff` para solicitar la suspensión al soltar el botón, siempre que la política sea `suspend` y el bloqueador de la sesión mantenga su inhibidor de espera para bloquear primero. La solicitud respeta los inhibidores de suspensión del sistema. Cuando GDM no reserva la tecla, la acción queda a cargo de `systemd-logind`.
 
 Para revertir solo la política del botón, retira el archivo `60-awesome-power-button.conf` de `/etc/systemd/logind.conf.d/` y recarga con `sudo systemctl reload systemd-logind.service`.
 
+#### Desbloqueo táctil
+
+XSecureLock no admite un teclado integrado. En Awesome puedes seleccionar **XFCE Screensaver con Onboard** sin cambiar de escritorio ni dejar de usar la contraseña de tu cuenta:
+
+```bash
+bash/awesome/install.sh touch-unlock
+```
+
+Si faltan dependencias, instala `xfce4-screensaver` y `onboard` con APT. El comando guarda la configuración de XFCE Screensaver para tu usuario y selecciona ese bloqueador para Awesome. Mantiene el bloqueo a los **5 minutos** y antes de suspender. Para aplicar el cambio, **cierra la sesión de Awesome y vuelve a entrar**. Recargar Awesome no sustituye un bloqueador que ya está ejecutándose.
+
+Con el teclado físico a mano, guarda tu trabajo, ejecuta `loginctl lock-session "$XDG_SESSION_ID"` y comprueba que puedes desbloquear solo con la pantalla. Si Onboard no se ve, toca el icono de teclado en el diálogo de contraseña. Después prueba despertar de una suspensión por botón o por tapa. GNOME conserva su propio bloqueador.
+
+Para volver a XSecureLock, escribe `classic` en `${XDG_CONFIG_HOME:-$HOME/.config}/awesome/screen-locker` y vuelve a iniciar sesión en Awesome. Las preferencias de XFCE quedan guardadas, pero Awesome ya no inicia ese bloqueador.
+
 #### Cambiar el tiempo de bloqueo por inactividad
 
-En el bloque `Session locking` de [`rc.lua`](rc.lua), cambia `300` por el tiempo deseado en segundos:
+Si usas XFCE Screensaver, ajusta la inactividad en `xfce4-screensaver-preferences` y mantiene activado el bloqueo inmediato al iniciar el protector. Con XSecureLock, cambia `300` por el tiempo deseado en segundos en el bloque `Session locking` de [`rc.lua`](rc.lua):
 
 ```lua
 awful.spawn({ "xset", "s", "300", "0" }, false)
